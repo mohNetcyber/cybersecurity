@@ -1,0 +1,877 @@
+% Compiler avec XeLaTeX (Overleaf : Menu > Compiler > XeLaTeX)
+\documentclass[11pt,a4paper]{article}
+
+% ===== À PERSONNALISER =====
+\newcommand{\auteur}{Nom et prénom}
+\newcommand{\etablissement}{Nom de l'établissement}
+\newcommand{\filiere}{Filière / spécialité}
+\newcommand{\encadrant}{Nom de l'encadrant}
+\newcommand{\annee}{2026--2027}
+\newcommand{\daterapport}{13 décembre 2026}
+% ===========================
+
+\usepackage{fontspec}
+\IfFileExists{gloss-french.ldf}{\usepackage{polyglossia}\setdefaultlanguage{french}}{}
+\setmainfont{DejaVu Serif}[Scale=0.9]
+\setsansfont{DejaVu Sans}[Scale=0.9]
+\setmonofont{DejaVu Sans Mono}[Scale=0.82]
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx,xcolor,longtable,booktabs,array,calc,pdflscape,fancyhdr,fvextra,etoolbox}
+\usepackage[hidelinks]{hyperref}
+\definecolor{bleu}{HTML}{12355B}
+\graphicspath{{images/}{./}}
+% Affiche la capture si elle existe dans images/, sinon un cadre
+\newcommand{\capture}[1]{%
+  \begin{center}
+  \IfFileExists{images/#1}{\includegraphics[width=0.9\linewidth,height=0.42\textheight,keepaspectratio]{#1}}%
+  {\fbox{\parbox{0.85\linewidth}{\centering\vspace{4mm}Capture à ajouter : \texttt{\detokenize{#1}}\vspace{4mm}}}}
+  \end{center}}
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{fontsize=\scriptsize,breaklines,frame=single,rulecolor=\color{gray!50},samepage=true}
+\providecommand{\tightlist}{\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}}
+\providecommand{\pandocbounded}[1]{#1}
+\newcounter{none}
+\AtBeginEnvironment{longtable}{\footnotesize}
+\renewcommand{\arraystretch}{1.25}
+\setcounter{secnumdepth}{0}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\contentsname}{Table des matières}
+\usepackage{sectsty}
+\allsectionsfont{\color{bleu}\sffamily}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small Insider Lab -- Rapport d'investigation}
+\rhead{\small\auteur}
+\cfoot{\thepage}
+\setlength{\headheight}{14pt}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+{\large\sffamily\etablissement\par}
+\vspace{2mm}
+{\sffamily\filiere\par}
+\vfill
+{\color{bleu}\rule{\linewidth}{1.5pt}\par}
+\vspace{6mm}
+{\color{bleu}\sffamily\bfseries\Huge Insider Lab\par}
+\vspace{4mm}
+{\sffamily\LARGE Rapport d'investigation numérique\par}
+\vspace{3mm}
+{\sffamily\large Analyse forensique d'une menace interne sous Linux\par}
+\vspace{6mm}
+{\color{bleu}\rule{\linewidth}{1.5pt}\par}
+\vspace{12mm}
+{\large CyberDefenders -- Endpoint Forensics -- FTK Imager\par}
+\vfill
+\begin{tabular}{@{}ll@{}}
+\textbf{Réalisé par :} & \auteur\\
+\textbf{Encadré par :} & \encadrant\\
+\textbf{Année universitaire :} & \annee\\
+\textbf{Date :} & \daterapport\\
+\end{tabular}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\hypertarget{description-du-lab}{%
+\section{Description du lab}\label{description-du-lab}}
+
+Analyser les traces présentes sur une image disque Linux
+(journaux, historique Bash, fichiers utilisateur) à l'aide
+de FTK Imager, afin d'enquêter sur une menace interne et de
+reconstituer les actions de l'utilisateur.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.1429}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.8571}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Élément
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Valeur
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Catégorie &
+\href{https://cyberdefenders.org/blueteam-ctf-challenges/?categories=endpoint-forensics}{Endpoint
+Forensics} \\
+Tactiques annoncées &
+\href{https://cyberdefenders.org/blueteam-ctf-challenges/?tactics=execution}{Execution},
+\href{https://cyberdefenders.org/blueteam-ctf-challenges/?tactics=credential-access}{Credential
+Access} \\
+Outil &
+\href{https://cyberdefenders.org/blueteam-ctf-challenges/?tools=ftk-imager}{FTK
+Imager} \\
+Archive & \texttt{64-\allowbreak{}insider.\allowbreak{}zip}
+(mot de passe :
+\texttt{cyberdef\allowbreak{}enders.\allowbreak{}org}) \\
+\end{longtable}
+
+\hypertarget{contenu-de-larchive}{%
+\subsection{Contenu de
+l'archive}\label{contenu-de-larchive}}
+
+\begin{verbatim}
+temp_extract_dir\c46-FirstHack\
+├── FirstHack.ad1        (image logique)
+└── FirstHack.ad1.txt    (journal d'acquisition)
+\end{verbatim}
+
+\hypertarget{principe-de-linvestigation}{%
+\section{Principe de
+l'investigation}\label{principe-de-linvestigation}}
+
+Une menace interne utilise des accès souvent légitimes. On
+la détecte moins par l'intrusion elle-même que par les
+\textbf{traces d'activité} : commandes, téléchargements,
+fichiers créés et authentifications. On travaille sur une
+image, sans modifier la source, et on recoupe plusieurs
+artefacts avant de conclure (NIST SP 800-86, ISO/IEC 27037).
+
+\begin{verbatim}
+Image AD1 ──► Vérification d'intégrité ──► Extraction des artefacts
+                                                    │
+     Rapport ◄── Corrélation (ATT&CK, IOC) ◄────────┘
+\end{verbatim}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2311}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3422}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4267}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Artefact
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Ce qu'il apporte
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Limite
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{.\allowbreak{}bash\_\allowbreak{}history} &
+Commandes saisies & Sans horodatage par défaut,
+modifiable \\
+\texttt{/\allowbreak{}var/\allowbreak{}log/\allowbreak{}auth.\allowbreak{}log}
+& Authentifications, \texttt{su}, \texttt{sudo} & Rotation,
+effacement possible \\
+\texttt{/\allowbreak{}var/\allowbreak{}log/\allowbreak{}apache2/\allowbreak{}}
+& Activité du serveur web & Un fichier vide ne prouve pas
+tout à lui seul \\
+\texttt{.\allowbreak{}msf4/\allowbreak{}history} & Commandes
+saisies dans \texttt{msfconso\allowbreak{}le} & Sans
+résultats ni dates \\
+\texttt{.\allowbreak{}msf4/\allowbreak{}logs/\allowbreak{}framewor\allowbreak{}k.\allowbreak{}log}
+& Erreurs horodatées de Metasploit & Les succès n'y sont
+généralement pas notés \\
+Fichiers utilisateur & Intentions, outils, preuves & Leur
+présence ne prouve pas leur exécution \\
+\end{longtable}
+
+\hypertarget{ouverture-de-limage}{%
+\section{Ouverture de l'image}\label{ouverture-de-limage}}
+
+Nous utilisons \textbf{FTK Imager} pour ouvrir
+\texttt{FirstHac\allowbreak{}k.\allowbreak{}ad1}. L'AD1 est
+un format propriétaire d'image logique, principalement pris
+en charge par l'écosystème FTK.
+
+Étapes : \texttt{File} →
+\texttt{Add Evid\allowbreak{}ence Ite\allowbreak{}m} →
+\texttt{Image Fi\allowbreak{}le}, puis sélectionner le
+fichier.
+
+\capture{image-fichier-firsthack.png}
+
+\begin{quote}
+\textbf{Bonne pratique :} consulter
+\texttt{FirstHac\allowbreak{}k.\allowbreak{}ad1.\allowbreak{}txt}
+et comparer les empreintes d'acquisition avec une
+vérification de l'image.
+\end{quote}
+
+\hypertarget{arborescence-de-limage}{%
+\subsection{Arborescence de
+l'image}\label{arborescence-de-limage}}
+
+\capture{arborescence-image.png}
+
+\hypertarget{questions}{%
+\section{Questions}\label{questions}}
+
+\hypertarget{question-1-quelle-distribution-linux-est-utilisuxe9e-sur-cette-machine}{%
+\subsection{Question 1 : quelle distribution Linux est
+utilisée sur cette machine
+?}\label{question-1-quelle-distribution-linux-est-utilisuxe9e-sur-cette-machine}}
+
+\capture{q1-reponse.png}
+
+\textbf{Réponse : \texttt{Kali}}
+
+On le confirme avec le fichier \texttt{syslog}, qui
+enregistre le démarrage du système.
+
+\capture{q1-2eme-preuve.png}
+
+\hypertarget{question-2-quelle-est-lempreinte-md5-du-fichier-access.log-dapache}{%
+\subsection{\texorpdfstring{Question 2 : quelle est
+l'empreinte MD5 du fichier \texttt{access.\allowbreak{}log}
+d'Apache
+?}{Question 2 : quelle est l'empreinte MD5 du fichier  d'Apache ?}}\label{question-2-quelle-est-lempreinte-md5-du-fichier-access.log-dapache}}
+
+\capture{Pasted image 20261213011556.png}
+
+\textbf{Réponse :
+\texttt{d41d8cd9\allowbreak{}8f00b204\allowbreak{}e9800998\allowbreak{}ecf8427e\allowbreak{}}}
+
+L'empreinte est visible dans les propriétés du fichier.
+
+\begin{quote}
+\textbf{À retenir :} c'est le MD5 d'un \textbf{fichier vide}
+(0 octet). Ce n'est donc pas un IOC.
+\end{quote}
+
+\hypertarget{question-3-quel-est-le-nom-de-loutil-de-vol-didentifiants-tuxe9luxe9charguxe9}{%
+\subsection{Question 3 : quel est le nom de l'outil de vol
+d'identifiants téléchargé
+?}\label{question-3-quel-est-le-nom-de-loutil-de-vol-didentifiants-tuxe9luxe9charguxe9}}
+
+\capture{q3-reponse.png}
+
+\textbf{Réponse :
+\texttt{mimikatz\allowbreak{}\_\allowbreak{}trunk.\allowbreak{}zip}}
+
+L'archive se trouve dans le dossier de téléchargement de
+\texttt{root}. Mimikatz permet d'extraire des identifiants
+de la mémoire d'un système \textbf{Windows} (notamment du
+processus LSASS). Ces identifiants peuvent ensuite servir à
+accéder à d'autres systèmes ou applications. Sa présence sur
+une machine Kali suggère une préparation, mais ne prouve pas
+son exécution.
+
+\hypertarget{question-4-quel-est-le-chemin-absolu-du-fichier-ultra-secret}{%
+\subsection{Question 4 : quel est le chemin absolu du
+fichier ultra-secret
+?}\label{question-4-quel-est-le-chemin-absolu-du-fichier-ultra-secret}}
+
+\capture{q4-reponse.png}
+
+\textbf{Réponse :
+\texttt{/\allowbreak{}root/\allowbreak{}Desktop/\allowbreak{}SuperSec\allowbreak{}retFile.\allowbreak{}txt}}
+
+Le chemin apparaît dans l'historique des commandes de
+l'utilisateur. Le fichier lui-même n'est \textbf{pas présent
+sur l'image} : son existence passée repose sur cet
+historique, et son contenu reste inconnu.
+
+\hypertarget{question-5-quel-programme-a-utilisuxe9-le-fichier-didyouthinkwedmakeiteasy.jpg}{%
+\subsection{\texorpdfstring{Question 5 : quel programme a
+utilisé le fichier
+\texttt{didyouth\allowbreak{}inkwedma\allowbreak{}keiteasy\allowbreak{}.\allowbreak{}jpg}
+?}{Question 5 : quel programme a utilisé le fichier  ?}}\label{question-5-quel-programme-a-utilisuxe9-le-fichier-didyouthinkwedmakeiteasy.jpg}}
+
+\capture{q5-reponse.png}
+
+\textbf{Réponse : \texttt{binwalk}}
+
+D'après l'historique Bash, ce fichier a été traité avec
+\texttt{binwalk}, un outil open source qui recherche et
+extrait des données intégrées dans un fichier binaire ou un
+firmware.
+
+\hypertarget{question-6-quel-est-le-troisiuxe8me-objectif-de-la-liste-uxe9tablie-par-karen}{%
+\subsection{Question 6 : quel est le troisième objectif de
+la liste établie par Karen
+?}\label{question-6-quel-est-le-troisiuxe8me-objectif-de-la-liste-uxe9tablie-par-karen}}
+
+\capture{q6-reponse.png}
+
+\textbf{Réponse : \texttt{Profit}}
+
+Le troisième objectif est de tirer profit de la situation,
+après avoir gagné la confiance de Bob et appris à hacker.
+
+\hypertarget{question-7-combien-de-fois-apache-a-t-il-uxe9tuxe9-exuxe9cutuxe9}{%
+\subsection{Question 7 : combien de fois Apache a-t-il été
+exécuté
+?}\label{question-7-combien-de-fois-apache-a-t-il-uxe9tuxe9-exuxe9cutuxe9}}
+
+\capture{Pasted image 20261213015909.png}
+
+\textbf{Réponse : \texttt{0}}
+
+Les journaux d'Apache sont vides (0 octet) et
+\texttt{.\allowbreak{}bash\_\allowbreak{}history} ne
+contient aucune commande de lancement du service. Les
+journaux vides sont l'indice principal : un service peut
+être démarré sans laisser de trace dans l'historique Bash
+(par exemple au démarrage, par \texttt{systemd}).
+
+\hypertarget{question-8-quel-fichier-prouve-que-cette-machine-a-servi-uxe0-en-attaquer-une-autre}{%
+\subsection{Question 8 : quel fichier prouve que cette
+machine a servi à en attaquer une autre
+?}\label{question-8-quel-fichier-prouve-que-cette-machine-a-servi-uxe0-en-attaquer-une-autre}}
+
+\capture{q8-reponse.png}
+
+\textbf{Réponse :
+\texttt{irZLAohL\allowbreak{}.\allowbreak{}jpeg}}
+
+L'image montre le bureau d'une machine \textbf{Windows},
+alors que la machine analysée fonctionne sous Linux. Cela
+indique que l'utilisateur a eu accès à une autre machine.
+
+\hypertarget{uxe9luxe9ments-de-corroboration}{%
+\subsubsection{Éléments de
+corroboration}\label{uxe9luxe9ments-de-corroboration}}
+
+\textbf{1. \texttt{.\allowbreak{}msf4/\allowbreak{}history}
+: la démarche d'attaque contre
+\texttt{10.\allowbreak{}0.\allowbreak{}0.\allowbreak{}101}}
+
+\begin{verbatim}
+db_nmap -sV -O -T5 -Pn 10.0.0.101 -oX /root/nmap_out.xml
+use exploit/windows/smb/ms17_010_eternalblue
+set payload windows/x64/meterpreter/reverse_tcp
+workspace -a Bob
+use exploit/windows/http/rejetto_hfs_exec
+sessions 1
+use exploit/windows/local/bypassuac_fodhelper
+\end{verbatim}
+
+Le résultat d'EternalBlue (CVE-2017-0144) est inconnu. Une
+session via Rejetto HFS (CVE-2014-6287) est probable, car
+\texttt{sessions\allowbreak{} 1} est suivi d'un module local
+configuré sur cette session.
+
+\textbf{2. \texttt{framewor\allowbreak{}k.\allowbreak{}log}
+: des commandes lancées dans une session Meterpreter
+(21/03)}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2045}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3864}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4091}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Heure
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Message
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Signification
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+19:35:52 & Payload encodé avec
+\texttt{shikata\_\allowbreak{}ga\_\allowbreak{}nai} &
+Préparation du payload \\
+19:40:36 & Échec de
+\texttt{get\_\allowbreak{}sam\_\allowbreak{}hashes} &
+Tentative de \texttt{hashdump\allowbreak{}} \\
+19:41:57, 19:42:02, 19:42:54 & Échec de
+\texttt{keyscan\_\allowbreak{}dump} & Tentatives de
+récupération des frappes \\
+\end{longtable}
+
+\textbf{3. La capture elle-même.}
+\texttt{irZLAohL\allowbreak{}.\allowbreak{}jpeg} se trouve
+dans \texttt{/\allowbreak{}root/\allowbreak{}}. Après
+recalage de l'heure (voir la chronologie), elle est créée à
+19:39:18, en pleine activité Meterpreter. Aucune commande
+\texttt{screensh\allowbreak{}ot} n'a été retrouvée dans les
+traces examinées, mais son origine Meterpreter est
+\textbf{très probable}.
+
+\hypertarget{question-9-de-quel-informaticien-karen-se-moquait-elle-dans-son-script-bash}{%
+\subsection{Question 9 : de quel informaticien Karen se
+moquait-elle dans son script Bash
+?}\label{question-9-de-quel-informaticien-karen-se-moquait-elle-dans-son-script-bash}}
+
+\capture{q9-reponse.png}
+
+\textbf{Réponse : \texttt{Young}}
+
+Le nom apparaît dans le script
+\texttt{firstscr\allowbreak{}ipt\_\allowbreak{}fixed}, situé
+dans
+\texttt{/\allowbreak{}root/\allowbreak{}Document\allowbreak{}s/\allowbreak{}myfirsth\allowbreak{}ack/\allowbreak{}},
+qui se termine par
+\texttt{echo "He\allowbreak{}ck yeah!\allowbreak{} I can w\allowbreak{}rite bas\allowbreak{}h too Yo\allowbreak{}ung"}.
+
+\hypertarget{question-10-uxe0-11-h-26-quel-utilisateur-apparauxeet-dans-les-commandes-su-ruxe9puxe9tuxe9es}{%
+\subsection{\texorpdfstring{Question 10 : à 11 h 26, quel
+utilisateur apparaît dans les commandes \texttt{su} répétées
+?}{Question 10 : à 11 h 26, quel utilisateur apparaît dans les commandes  répétées ?}}\label{question-10-uxe0-11-h-26-quel-utilisateur-apparauxeet-dans-les-commandes-su-ruxe9puxe9tuxe9es}}
+
+\capture{q10-reponse.png}
+
+\textbf{Réponse : \texttt{postgres\allowbreak{}}}
+
+Les journaux montrent que \texttt{root} a ouvert à plusieurs
+reprises des sessions sous le compte
+\texttt{postgres\allowbreak{}}, en environ une seconde. Ce
+rythme indique très probablement l'exécution d'un script.
+Une initialisation de la base de Metasploit
+(\texttt{msfdb in\allowbreak{}it}, qui s'appuie sur
+PostgreSQL) est une explication plausible :
+\texttt{.\allowbreak{}msf4} est créé environ 2 minutes plus
+tôt et \texttt{.\allowbreak{}rnd} est modifié à la même
+seconde, après recalage de l'heure. Meterpreter, lui,
+s'exécute sur la machine \textbf{cible} et n'explique pas
+ces lignes locales.
+
+\begin{verbatim}
+Mar 20 11:26:22 KarenHacker su[4081]: Successful su for postgres by root
+                └─ machine ┘                             └ cible ┘   └ appelant
+\end{verbatim}
+
+Dans la ligne
+\texttt{Successf\allowbreak{}ul su fo\allowbreak{}r X by Y\allowbreak{}},
+\texttt{X} est le compte \textbf{cible} et \texttt{Y} le
+compte \textbf{appelant}. Ici,
+\texttt{postgres\allowbreak{}} est la cible et \texttt{root}
+l'appelant. \texttt{KarenHac\allowbreak{}ker} est le
+\textbf{nom de la machine}, pas un compte. Il n'y a donc pas
+d'élévation de privilèges dans ces lignes.
+
+\hypertarget{question-11-dapruxe8s-lhistorique-bash-quel-est-le-ruxe9pertoire-de-travail-actuel}{%
+\subsection{Question 11 : d'après l'historique Bash, quel
+est le répertoire de travail actuel
+?}\label{question-11-dapruxe8s-lhistorique-bash-quel-est-le-ruxe9pertoire-de-travail-actuel}}
+
+\capture{q11-reponse.png}
+
+\textbf{Réponse :
+\texttt{/\allowbreak{}root/\allowbreak{}Document\allowbreak{}s/\allowbreak{}myfirsth\allowbreak{}ack/\allowbreak{}}}
+
+\hypertarget{synthuxe8se-des-activituxe9s}{%
+\section{Synthèse des
+activités}\label{synthuxe8se-des-activituxe9s}}
+
+L'utilisateur a préparé ses outils, reconnu une cible, l'a
+exploitée, puis a tenté d'en extraire des données.
+
+\begin{verbatim}
+ PRÉPARATION          RECONNAISSANCE      EXPLOITATION            APRÈS L'ACCÈS
+┌────────────────┐   ┌───────────────┐   ┌───────────────────┐   ┌──────────────────┐
+│ Checklist      │   │ db_nmap vers  │   │ EternalBlue (?)   │   │ bypassuac (?)    │
+│ mimikatz       │──►│ 10.0.0.101    │──►│ Rejetto HFS       │──►│ capture d'écran  │
+│ Metasploit     │   │               │   │ session probable  │   │ hashdump (échec) │
+└────────────────┘   └───────────────┘   └───────────────────┘   │ keyscan (échec)  │
+                                                                 └──────────────────┘
+(?) = résultat inconnu
+\end{verbatim}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4407}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2161}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3432}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Constat
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Preuve
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Niveau de certitude
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Objectifs liés au hacking et au profit & Checklist (Q6) &
+Établi pour le contenu du fichier \\
+Un outil de vol d'identifiants a été téléchargé &
+\texttt{mimikatz\allowbreak{}\_\allowbreak{}trunk.\allowbreak{}zip}
+(Q3) & Établi, exécution non démontrée \\
+La machine
+\texttt{10.\allowbreak{}0.\allowbreak{}0.\allowbreak{}101} a
+été scannée et visée &
+\texttt{.\allowbreak{}msf4/\allowbreak{}history} & Établi
+pour les commandes saisies \\
+Une session Meterpreter a été ouverte & \texttt{history} et
+\texttt{framewor\allowbreak{}k.\allowbreak{}log} & Très
+probable \\
+Vol d'empreintes et de frappes tenté &
+\texttt{framewor\allowbreak{}k.\allowbreak{}log} & Établi
+pour les tentatives, échecs journalisés \\
+Un poste Windows a été capturé &
+\texttt{irZLAohL\allowbreak{}.\allowbreak{}jpeg} (Q8) & Très
+probable \\
+Un fichier sensible a été créé & Historique (Q4) & Probable,
+fichier absent de l'image \\
+Des sessions \texttt{postgres\allowbreak{}} ont été ouvertes
+par \texttt{root} & \texttt{auth.\allowbreak{}log} (Q10) &
+Établi, activité non malveillante en soi \\
+Apache n'a pas été utilisé & Journaux vides (Q7) &
+Probable \\
+\end{longtable}
+
+Le lien entre la session Meterpreter et l'adresse
+\texttt{10.\allowbreak{}0.\allowbreak{}0.\allowbreak{}101}
+repose sur l'historique :
+\texttt{framewor\allowbreak{}k.\allowbreak{}log} ne nomme
+pas la cible.
+
+\hypertarget{chronologie}{%
+\subsection{Chronologie}\label{chronologie}}
+
+Les heures sont exprimées \textbf{en heure des journaux}. La
+RTC de la machine virtuelle VMware est lue en heure locale
+(\texttt{syslog}). Le fuseau n'a pas pu être établi avec
+\texttt{/\allowbreak{}root} et
+\texttt{/\allowbreak{}var/\allowbreak{}log}. Un décalage
+d'environ \textbf{10 heures} entre FTK Imager et les
+journaux (FTK = journaux + 10 h) est \textbf{déduit} de
+concordances, sans confirmation directe.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4241}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4136}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1623}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Événement des journaux
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Trace dans FTK Imager
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Écart après recalage
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{su postg\allowbreak{}res}, 20/03 11:26:22 &
+\texttt{.\allowbreak{}rnd} modifié à 21:26:21 & 1 s \\
+Meterpreter, 21/03 19:35 à 19:42 &
+\texttt{irZLAohL\allowbreak{}.\allowbreak{}jpeg}, 22/03
+05:39:18 & Dans la fenêtre \\
+Démarrage, 22/03 05:33:06 &
+\texttt{.\allowbreak{}ICEautho\allowbreak{}rity} lu à
+15:33:34 & 28 s \\
+\end{longtable}
+
+\begin{verbatim}
+20/03  11:24:28  création de .msf4                        (FTK, recalé)
+       11:26:22  su : root ouvre des sessions postgres     (auth.log)
+21/03  18:00:22  création de hellworld.sh                  (FTK, recalé)
+       18:01:52  création de firstscript                   (FTK, recalé)
+       18:04:53  création de firstscript_fixed             (FTK, recalé)
+       18:11:22  création de bob.txt                       (FTK, recalé)
+       18:14:58  création de l'image didyouthink...        (FTK, recalé)
+       18:15:57  création de .binwalk, accès à l'image     (FTK, recalé)
+       19:35:52  payload Meterpreter encodé                (framework.log)
+       19:39:18  création de irZLAohL.jpeg                 (FTK, recalé)
+       19:40:36  tentative de hashdump                     (framework.log)
+       19:41:57  début des tentatives de keyscan           (framework.log)
+       19:48:44  dernière écriture de .bash_history        (FTK, recalé)
+\end{verbatim}
+
+La création de \texttt{.\allowbreak{}binwalk} à la seconde
+du dernier accès à l'image corrobore l'exécution de
+\texttt{binwalk} (Q5).
+
+\hypertarget{contenu-du-dossier-myfirsthack}{%
+\subsection{\texorpdfstring{Contenu du dossier
+\texttt{myfirsth\allowbreak{}ack}}{Contenu du dossier }}\label{contenu-du-dossier-myfirsthack}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2644}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3736}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3621}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Fichier
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contenu
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Observation
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{hellworl\allowbreak{}d.\allowbreak{}sh} &
+\texttt{echo "he\allowbreak{}llo worl\allowbreak{}d!"} &
+Premier test \\
+\texttt{firstscr\allowbreak{}ipt} & \texttt{pwd}, route par
+défaut,
+\texttt{netstat \allowbreak{}\textbackslash{}| grep \allowbreak{}80}
+& Découverte locale \\
+\texttt{firstscr\allowbreak{}ipt\_\allowbreak{}fixed} &
+Mêmes commandes avec commentaires & Message adressé à
+Young \\
+\texttt{didyouth\allowbreak{}inkwedma\allowbreak{}keiteasy\allowbreak{}.\allowbreak{}jpg}
+& Image de 1 865 octets & Format réel à vérifier
+(\texttt{file}, \texttt{xxd}) \\
+\texttt{bob.\allowbreak{}txt} & Vide & Aucun élément
+exploitable \\
+\end{longtable}
+
+\hypertarget{correspondance-mitre-attck}{%
+\section{Correspondance MITRE
+ATT\&CK}\label{correspondance-mitre-attck}}
+
+Référence : ATT\&CK Enterprise \textbf{v19}. Depuis cette
+version, la tactique \emph{Defense Evasion} est scindée en
+\emph{Stealth} et \emph{Defense Impairment}. Les
+identifiants sont à vérifier sur
+\href{https://attack.mitre.org}{attack.mitre.org} selon la
+version utilisée.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1100}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2800}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.3000}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1400}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Tactique
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+ID
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Technique
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Observation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Confiance
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Resource Development & T1588.002 & Obtain Capabilities: Tool
+& Obtention de Mimikatz (Q3), usage de Metasploit (Q8) &
+Moyenne \\
+Execution & T1059.004 & Command and Scripting Interpreter:
+Unix Shell & Historique et scripts Bash (Q5, Q9) & Élevée \\
+Discovery & T1016 & System Network Configuration Discovery &
+\texttt{ip route\allowbreak{} \textbackslash{}| grep\allowbreak{} default\allowbreak{}}
+dans les scripts ; exécution non démontrée par les fichiers
+seuls & Moyenne \\
+Discovery & T1049 & System Network Connections Discovery &
+\texttt{netstat \allowbreak{}\textbackslash{}| grep \allowbreak{}80}
+dans les scripts ; même réserve & Moyenne \\
+Discovery & T1046 & Network Service Discovery &
+\texttt{db\_\allowbreak{}nmap} vers
+\texttt{10.\allowbreak{}0.\allowbreak{}0.\allowbreak{}101} &
+Élevée \\
+Lateral Movement & T1210 & Exploitation of Remote Services &
+EternalBlue (résultat inconnu) et Rejetto HFS (session
+probable) & Élevée pour la tentative \\
+Privilege Escalation & T1548.002 & Abuse Elevation Control
+Mechanism: Bypass User Account Control &
+\texttt{bypassua\allowbreak{}c\_\allowbreak{}fodhelpe\allowbreak{}r},
+résultat inconnu & Élevée pour la tentative \\
+Stealth & T1027.013 & Obfuscated Files or Information:
+Encrypted/Encoded File & Payload encodé avec
+\texttt{shikata\_\allowbreak{}ga\_\allowbreak{}nai} &
+Moyenne \\
+Credential Access & T1003.002 & OS Credential Dumping:
+Security Account Manager & \texttt{hashdump\allowbreak{}} en
+échec & Élevée pour la tentative \\
+Credential Access & T1056.001 & Input Capture: Keylogging &
+\texttt{keyscan\_\allowbreak{}dump} en échec & Élevée pour
+la tentative \\
+Credential Access & T1003.001 & OS Credential Dumping: LSASS
+Memory & Mimikatz présent, exécution \textbf{non démontrée}
+(Q3) & Faible \\
+Collection & T1113 & Screen Capture & Capture d'un poste
+Windows (Q8) & Élevée \\
+Stealth & T1027.003 & Obfuscated Files or Information:
+Steganography & Analyse d'une image avec \texttt{binwalk}
+(Q5), dissimulation \textbf{non démontrée} & Faible \\
+\end{longtable}
+
+\hypertarget{indicateurs-de-compromission-ioc}{%
+\begin{landscape}
+\section{Indicateurs de compromission
+(IOC)}\label{indicateurs-de-compromission-ioc}}
+
+Ces éléments sont propres à ce cas. Un nom de fichier se
+change facilement : ils sont complétés par les empreintes
+SHA-1. SHA-1 n'étant plus résistant aux collisions, ajouter
+si possible le SHA-256.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0962}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.2115}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1923}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0962}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1923}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.2115}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Type
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Indicateur
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contexte
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Priorité
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Justification
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Empreinte numérique (SHA-1)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Fichier &
+\texttt{mimikatz\allowbreak{}\_\allowbreak{}trunk.\allowbreak{}zip}
+& Outil de vol d'identifiants, dossier de téléchargement de
+\texttt{root} & Haute & Outil offensif connu ; exécution non
+démontrée &
+\texttt{1D1F458E\allowbreak{}1353C057\allowbreak{}FAC1FD2B\allowbreak{}B60E7570\allowbreak{}D80F4BD4\allowbreak{}} \\
+Fichier & \texttt{irZLAohL\allowbreak{}.\allowbreak{}jpeg} &
+Capture d'un poste Windows & Haute & Indice d'accès à une
+autre machine &
+\texttt{7d811460\allowbreak{}117a41a9\allowbreak{}2c3eba63\allowbreak{}1c3daea0\allowbreak{}c08de0b0\allowbreak{}} \\
+Répertoire &
+\texttt{/\allowbreak{}root/\allowbreak{}Document\allowbreak{}s/\allowbreak{}myfirsth\allowbreak{}ack/\allowbreak{}}
+& Répertoire de travail & Moyenne & Son nom évoque une
+activité de hacking ; contenu à examiner & Sans objet \\
+Chemin &
+\texttt{/\allowbreak{}root/\allowbreak{}Desktop/\allowbreak{}SuperSec\allowbreak{}retFile.\allowbreak{}txt}
+& Fichier sensible créé par l'utilisateur & Moyenne & Cité
+dans l'historique, contenu inconnu & N/A (fichier absent de
+l'image) \\
+Fichier &
+\texttt{didyouth\allowbreak{}inkwedma\allowbreak{}keiteasy\allowbreak{}.\allowbreak{}jpg}
+& Fichier traité par \texttt{binwalk} & Moyenne & Commande
+exécutée, mais rien n'indique que les résultats ont été
+exploités &
+\texttt{4b56366e\allowbreak{}0c3199c3\allowbreak{}7a348442\allowbreak{}89b5c7af\allowbreak{}e07df0df\allowbreak{}} \\
+Adresse IP &
+\texttt{10.\allowbreak{}0.\allowbreak{}0.\allowbreak{}101} &
+Cible des scans et exploits (adresse privée, RFC 1918) &
+Haute & Citée dans
+\texttt{.\allowbreak{}msf4/\allowbreak{}history} & Sans
+objet \\
+Fichier &
+\texttt{/\allowbreak{}root/\allowbreak{}.\allowbreak{}msf4/\allowbreak{}history}
+& Commandes d'attaque & Haute & Preuve principale de la
+démarche & À calculer \\
+Fichier &
+\texttt{/\allowbreak{}root/\allowbreak{}.\allowbreak{}msf4/\allowbreak{}logs/\allowbreak{}framewor\allowbreak{}k.\allowbreak{}log}
+& Erreurs de session Meterpreter & Haute & Confirme des
+commandes lancées en session & À calculer \\
+Chemin &
+\texttt{/\allowbreak{}root/\allowbreak{}nmap\_\allowbreak{}out.\allowbreak{}xml}
+& Export du scan & Moyenne & Cité dans l'historique, non
+observé dans \texttt{/\allowbreak{}root} & N/A \\
+Compte & \texttt{postgres\allowbreak{}} & Activité
+\texttt{su} à 11 h 26 & Faible & Connexions réussies,
+ouvertes par \texttt{root} & Sans objet \\
+\end{longtable}
+
+Aucune URL ni aucun nom de domaine malveillant n'est établi
+dans ce rapport.
+
+\hypertarget{contre-mesures-duxe9fensives}{%
+\end{landscape}
+\section{Contre-mesures
+défensives}\label{contre-mesures-duxe9fensives}}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2132}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.5891}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1977}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Risque
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Mesure
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Référence ISO/IEC 27001:2022 (Annexe A)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Exploitation à distance & Correctif MS17-010, SMBv1
+désactivé, filtrage du port 445, mise à jour du serveur HFS
+& A.8.8, A.8.20 \\
+Vol d'empreintes et frappes & EDR, LAPS, limitation des
+administrateurs locaux & A.8.2, A.8.7 \\
+Connexions retour & Filtrage des flux sortants, IDS &
+A.8.16, A.8.20 \\
+Abus de privilèges & Moindre privilège, pas de travail
+courant en \texttt{root}, \texttt{sudo} nominatif, MFA &
+A.8.2, A.8.5 \\
+Outils offensifs & Liste d'applications autorisées, EDR,
+contrôle des téléchargements & A.8.7, A.8.19 \\
+Effacement des traces & Journaux centralisés vers un SIEM,
+synchronisation NTP, \texttt{auditd} & A.8.15, A.8.16,
+A.8.17 \\
+Vol d'identifiants Windows & Protection LSA, Credential
+Guard, segmentation réseau & A.8.5, A.8.22 \\
+Fuite de données & Classification et DLP & A.5.12, A.8.12 \\
+Menace interne & Revue des accès, séparation des tâches,
+procédure de départ & A.5.3, A.5.18, A.6.5 \\
+\end{longtable}
+
+\hypertarget{lab-terminuxe9}{%
+\section{Lab terminé}\label{lab-terminuxe9}}
+
+\capture{lab-completed.png}
+
+\hypertarget{conclusion}{%
+\section{Conclusion}\label{conclusion}}
+
+L'analyse de l'image
+\texttt{FirstHac\allowbreak{}k.\allowbreak{}ad1} montre que
+la machine de Karen, sous Kali Linux, a servi à
+\textbf{mener une attaque contre un autre poste}. Les traces
+Metasploit montrent le scan et l'exploitation de
+\texttt{10.\allowbreak{}0.\allowbreak{}0.\allowbreak{}101},
+des tentatives de vol d'empreintes et de frappes, et une
+capture du bureau d'un poste Windows très probablement issue
+de la session.
+
+Des limites subsistent. L'exécution de Mimikatz n'est pas
+démontrée, le résultat d'EternalBlue et du contournement de
+l'UAC est inconnu, et le contenu de
+\texttt{SuperSec\allowbreak{}retFile.\allowbreak{}txt} n'est
+pas disponible. Le décalage horaire est déduit, et le
+travail en \texttt{root} ne suffit pas à attribuer les
+actions à une personne.
+
+\textbf{Suites recommandées :}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Examiner la machine
+  \texttt{10.\allowbreak{}0.\allowbreak{}0.\allowbreak{}101}
+  (journaux de sécurité, connexions, processus, serveur
+  HFS).
+\item
+  Analyser les journaux réseau pour confirmer les échanges
+  entre les deux machines.
+\item
+  Obtenir une image complète, incluant
+  \texttt{/\allowbreak{}etc}, pour établir le fuseau
+  horaire.
+\item
+  Préserver les preuves et documenter la chaîne de
+  conservation (ISO/IEC 27037).
+\end{enumerate}
+
+Sur le plan défensif, ce cas rappelle l'importance du
+\textbf{moindre privilège}, de la \textbf{journalisation
+centralisée} et de la \textbf{surveillance des outils
+offensifs}.
+
+\end{document}

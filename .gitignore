@@ -1,0 +1,20 @@
+# Preuves et archives : ne jamais versionner
+*.ad1
+*.ad1.txt
+*.E01
+*.dd
+*.raw
+*.zip
+evidence/
+exports/
+
+# Fichiers temporaires LaTeX
+*.aux
+*.log
+*.out
+*.toc
+
+# Système et éditeurs
+.DS_Store
+Thumbs.db
+.obsidian/
