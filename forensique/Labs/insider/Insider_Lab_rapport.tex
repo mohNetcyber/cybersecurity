@@ -2,19 +2,19 @@
 \documentclass[11pt,a4paper]{article}
 
 % ===== À PERSONNALISER =====
-\newcommand{\auteur}{Nom et prénom}
-\newcommand{\etablissement}{Nom de l'établissement}
-\newcommand{\filiere}{Filière / spécialité}
-\newcommand{\encadrant}{Nom de l'encadrant}
+\newcommand{\auteur}{Hajar SRHIRI \& Mohamed TRAORE}
+\newcommand{\etablissement}{Ecole Nationale Des Sciences Appliquées de Fès}
+\newcommand{\filiere}{GSCSI - 3}
+\newcommand{\encadrant}{Hakim EL FADILI}
 \newcommand{\annee}{2026--2027}
 \newcommand{\daterapport}{13 décembre 2026}
 % ===========================
 
 \usepackage{fontspec}
 \IfFileExists{gloss-french.ldf}{\usepackage{polyglossia}\setdefaultlanguage{french}}{}
-\setmainfont{DejaVu Serif}[Scale=0.9]
-\setsansfont{DejaVu Sans}[Scale=0.9]
-\setmonofont{DejaVu Sans Mono}[Scale=0.82]
+\setmainfont{Times New Roman}[Scale=0.9]
+\setsansfont{Arial}[Scale=0.9]
+\setmonofont{Courier New}[Scale=0.82]
 \usepackage[margin=2.2cm]{geometry}
 \usepackage{graphicx,xcolor,longtable,booktabs,array,calc,pdflscape,fancyhdr,fvextra,etoolbox}
 \usepackage[hidelinks]{hyperref}
@@ -26,7 +26,6 @@
   \IfFileExists{images/#1}{\includegraphics[width=0.9\linewidth,height=0.42\textheight,keepaspectratio]{#1}}%
   {\fbox{\parbox{0.85\linewidth}{\centering\vspace{4mm}Capture à ajouter : \texttt{\detokenize{#1}}\vspace{4mm}}}}
   \end{center}}
-\RecustomVerbatimEnvironment{verbatim}{Verbatim}{fontsize=\scriptsize,breaklines,frame=single,rulecolor=\color{gray!50},samepage=true}
 \providecommand{\tightlist}{\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}}
 \providecommand{\pandocbounded}[1]{#1}
 \newcounter{none}
